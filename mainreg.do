@@ -1,6 +1,3 @@
-
-
-
 clear all
 set more off
 cd "/Users/mamu/Desktop/tus2024 dta"
@@ -12,8 +9,8 @@ local xl "Tables_Main.xlsx"
 capture erase "`xl'"
 
 
-
 use "tus_jjm_panel.dta", clear
+
 
 bysort dist_id female: egen n_ok = count(X)
 keep if n_ok == 2
@@ -26,9 +23,9 @@ label var X10 "Households with piped water (per 10 percentage points)"
 
 gen pct_water = 100 * p_water
 
+
 gen long pid = dist_id * 10 + female
 xtset pid year
-
 
 bysort dist_id female: egen w = max(cond(year == 2019, pop, .))
 
@@ -69,8 +66,8 @@ end
 local outs "m_water pct_water m_employ m_ownprod m_domestic m_care m_leisure"
 
 tempname R
-postfile `R' str12 outcome order b_w0 se_w0 p_w0 b_w1 se_w1 p_w1 r2_w1 b_m1 se_m1 p_m1 n ///
-    using "main_results.dta", replace
+postfile `R' str12 outcome order b_w0 se_w0 p_w0 b_w1 se_w1 p_w1 b_ws se_ws p_ws ///
+    b_ms se_ms p_ms b_d se_d p_d n using "main_results.dta", replace
 
 use "reg_panel.dta", clear
 xtset pid year
@@ -78,38 +75,56 @@ local k = 0
 foreach y of local outs {
     local ++k
 
+  
     quietly xtreg `y' X10 i.year [aw = w] if female == 1, fe vce(cluster dist_id)
     grab
     local b0 = r(b)
     local s0 = r(se)
     local p0 = r(p)
 
-
-    display _n "=== MAIN REGRESSION, women: `y' ==="
+   
+    display _n "=== (2) WOMEN, MAIN: `y' ==="
     xtreg `y' X10 $C i.year [aw = w] if female == 1, fe vce(cluster dist_id)
     grab
     local b1 = r(b)
     local s1 = r(se)
     local p1 = r(p)
-    local r2 = r(r2)
     local nn = r(n)
 
- 
-    quietly xtreg `y' X10 $C i.year [aw = w] if female == 0, fe vce(cluster dist_id)
+
+    display _n "=== (3) WOMEN, state x year: `y' ==="
+    xtreg `y' X10 $C i.state#i.year [aw = w] if female == 1, fe vce(cluster dist_id)
     grab
-    post `R' ("`y'") (`k') (`b0') (`s0') (`p0') (`b1') (`s1') (`p1') (`r2') (r(b)) (r(se)) (r(p)) (`nn')
+    local b2 = r(b)
+    local s2 = r(se)
+    local p2 = r(p)
+
+    display _n "=== (4) MEN, state x year: `y' ==="
+    xtreg `y' X10 $C i.state#i.year [aw = w] if female == 0, fe vce(cluster dist_id)
+    grab
+    local b3 = r(b)
+    local s3 = r(se)
+    local p3 = r(p)
+
+    display _n "=== (5) POOLED, women minus men: `y' ==="
+    xtreg `y' X10 1.female#c.X10 $C i.state#i.year##i.female [aw = w], fe vce(cluster dist_id)
+    local b4 = _b[1.female#c.X10]
+    local s4 = _se[1.female#c.X10]
+    local p4 = 2*ttail(e(df_r), abs(`b4'/`s4'))
+
+    post `R' ("`y'") (`k') (`b0') (`s0') (`p0') (`b1') (`s1') (`p1') (`b2') (`s2') (`p2') ///
+        (`b3') (`s3') (`p3') (`b4') (`s4') (`p4') (`nn')
 }
 postclose `R'
 
 
-
 use "main_results.dta", clear
-foreach c in w0 w1 m1 {
+foreach c in w0 w1 ws ms d {
     gen str3 st = ""
     replace st = "*"   if p_`c' < 0.10
     replace st = "**"  if p_`c' < 0.05
     replace st = "***" if p_`c' < 0.01
-    gen str24 cell_`c' = string(b_`c', "%6.2f") + st + " (" + string(se_`c', "%5.2f") + ")"
+    gen str40 cell_`c' = strtrim(string(b_`c', "%9.4f")) + st + " (" + strtrim(string(se_`c', "%9.4f")) + ")"
     drop st
 }
 gen str50 name = ""
@@ -122,24 +137,28 @@ replace name = "Caring for others (min/day)"                 if outcome == "m_ca
 replace name = "Leisure (min/day)"                           if outcome == "m_leisure"
 sort order
 gen nd = n / 2
-replace r2_w1 = round(r2_w1, 0.01)
 
 label var name    "Outcome"
+gen p_diff = p_d
 label var cell_w0 "Women: no controls"
-label var cell_w1 "Women: MAIN (with controls)"
-label var cell_m1 "Men: with controls (comparison)"
-label var r2_w1   "R-squared (within), women main"
+label var cell_w1 "Women: main"
+label var cell_ws "Women: + state x year"
+label var cell_ms "Men: + state x year"
+label var cell_d  "Women minus men"
+label var p_diff  "Women minus men: p-value"
 label var nd      "Districts"
 
 display _n "MAIN TABLE. Change in time use for a 10-point rise in households with piped water"
-list name cell_w0 cell_w1 cell_m1 nd, noobs sep(0) abbreviate(12)
+list name cell_w0 cell_w1 cell_ws cell_ms cell_d p_diff, noobs sep(0) abbreviate(10)
 
-export excel name cell_w0 cell_w1 cell_m1 r2_w1 nd using "`xl'", ///
+export excel name cell_w0 cell_w1 cell_ws cell_ms cell_d p_diff nd using "`xl'", ///
     sheet("Main", replace) cell(A4) firstrow(varlabels)
 putexcel set "`xl'", sheet("Main") modify
 putexcel A1 = "Main result. How does time use change when more households have piped water?", bold
 putexcel A2 = "Each cell: change in the outcome when the share of households with piped water rises by 10 percentage points. Standard error in brackets."
-putexcel A13 = "Method: panel of `nd' districts observed in 2019 and 2024. Each district is compared with itself over time (district effects), and the 2019-2024 change common to all districts is removed (year effect)."
+putexcel A13 = "Method: panel of `nd' districts observed in 2019 and 2024. Each district is compared with itself over time (district effects). Columns 1-2 remove the 2019-2024 change common to all districts (year effect)."
+putexcel A18 = "Columns 3-4 also remove anything that changed for a whole state (state x year effects), since JJM was rolled out state by state. This is the most believable model."
+putexcel A19 = "Women minus men: from one regression pooling women and men with a piped water x female term (same state x year model). It shows how much larger the effect is for women."
 putexcel A14 = "Piped water = households with a tap connection from any source (not only JJM) divided by all rural households."
 putexcel A15 = "Controls (change over time): household spending, share with secondary education, household size, share SC/ST, share married, average age."
 putexcel A16 = "Stars: * 90%, ** 95%, *** 99% confident the effect is not zero. Districts weighted by 2019 rural population. Standard errors clustered by district."
