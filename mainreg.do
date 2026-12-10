@@ -1,6 +1,6 @@
 clear all
 set more off
-cd "/Users/mamu/Desktop/tus2024 dta"
+cd "$d24"
 
 capture log close
 log using "step4_main_regression.log", replace text
@@ -107,7 +107,9 @@ foreach y of local outs {
     local p3 = r(p)
 
     display _n "=== (5) POOLED, women minus men: `y' ==="
-    xtreg `y' X10 1.female#c.X10 $C i.state#i.year##i.female [aw = w], fe vce(cluster dist_id)
+    * fully interacted: X, controls and state x year effects all differ by sex,
+    * so this difference = column (3) minus column (4) exactly
+    xtreg `y' X10 1.female#c.X10 i.female#c.($C) i.state#i.year#i.female [aw = w], fe vce(cluster dist_id)
     local b4 = _b[1.female#c.X10]
     local s4 = _se[1.female#c.X10]
     local p4 = 2*ttail(e(df_r), abs(`b4'/`s4'))
@@ -124,7 +126,7 @@ foreach c in w0 w1 ws ms d {
     replace st = "*"   if p_`c' < 0.10
     replace st = "**"  if p_`c' < 0.05
     replace st = "***" if p_`c' < 0.01
-    gen str40 cell_`c' = strtrim(string(b_`c', "%9.4f")) + st + " (" + strtrim(string(se_`c', "%9.4f")) + ")"
+    gen str40 cell_`c' = strtrim(string(b_`c', "%9.2f")) + st + " (" + strtrim(string(se_`c', "%9.2f")) + ")"
     drop st
 }
 gen str50 name = ""
@@ -139,7 +141,7 @@ sort order
 gen nd = n / 2
 
 label var name    "Outcome"
-gen p_diff = p_d
+gen p_diff = round(p_d, 0.01)
 label var cell_w0 "Women: no controls"
 label var cell_w1 "Women: main"
 label var cell_ws "Women: + state x year"
@@ -157,11 +159,12 @@ putexcel set "`xl'", sheet("Main") modify
 putexcel A1 = "Main result. How does time use change when more households have piped water?", bold
 putexcel A2 = "Each cell: change in the outcome when the share of households with piped water rises by 10 percentage points. Standard error in brackets."
 putexcel A13 = "Method: panel of `nd' districts observed in 2019 and 2024. Each district is compared with itself over time (district effects). Columns 1-2 remove the 2019-2024 change common to all districts (year effect)."
-putexcel A18 = "Columns 3-4 also remove anything that changed for a whole state (state x year effects), since JJM was rolled out state by state. This is the most believable model."
-putexcel A19 = "Women minus men: from one regression pooling women and men with a piped water x female term (same state x year model). It shows how much larger the effect is for women."
-putexcel A14 = "Piped water = households with a tap connection from any source (not only JJM) divided by all rural households."
-putexcel A15 = "Controls (change over time): household spending, share with secondary education, household size, share SC/ST, share married, average age."
-putexcel A16 = "Stars: * 90%, ** 95%, *** 99% confident the effect is not zero. Districts weighted by 2019 rural population. Standard errors clustered by district."
-putexcel A17 = "Source: Time Use Survey 2019 and 2024 (rural, ages 15+); Jal Jeevan Mission district data."
+putexcel A14 = "Columns 3-4 also remove anything that changed for a whole state (state x year effects), since JJM was rolled out state by state. This is the most believable model."
+putexcel A15 = "Women minus men: one regression pooling women and men, with piped water, controls and state x year effects all interacted with female. Equals column 3 minus column 4."
+putexcel A16 = "Piped water = households with a tap connection from any source (not only JJM) divided by all rural households."
+putexcel A17 = "Controls (change over time): household spending, share with secondary education, household size, share SC/ST, share married, average age."
+putexcel A18 = "* p<0.10, ** p<0.05, *** p<0.01. Districts weighted by 2019 rural population. Standard errors clustered by district."
+putexcel A19 = "Source: Time Use Survey 2019 and 2024 (rural, ages 15+); Jal Jeevan Mission district data."
 
 log close
+
