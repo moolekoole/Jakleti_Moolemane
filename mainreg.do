@@ -1,6 +1,6 @@
 clear all
 set more off
-cd "$d24"
+cd "/Users/mamu/Desktop/tus2024 dta"
 
 capture log close
 log using "step4_main_regression.log", replace text
@@ -167,4 +167,5 @@ putexcel A18 = "* p<0.10, ** p<0.05, *** p<0.01. Districts weighted by 2019 rura
 putexcel A19 = "Source: Time Use Survey 2019 and 2024 (rural, ages 15+); Jal Jeevan Mission district data."
 
 log close
+
 
